@@ -1,4 +1,7 @@
+// Plays sound effects over looping background music.
 #pragma once
-enum class Sound { Open, Flood, Mark, Sting, Win, Count };
+#include "synth.h"
+
 void playSound(Sound s);  // returns immediately
-void stopSound();
+void setMusic(bool on);
+void closeSound();        // call before the program exits

@@ -25,5 +25,6 @@
 #define IDM_NIGHT 324
 #define IDM_CHINESE 325
 #define IDM_ENGLISH 326
+#define IDM_MUSIC 327
 #define IDM_HELP 330
 #define IDM_ABOUT 331

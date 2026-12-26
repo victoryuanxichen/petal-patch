@@ -1,5 +1,5 @@
 // Settings, statistics and the unfinished game, kept in
-// %APPDATA%\UrchinShoal\urchin-shoal.ini
+// %APPDATA%\PetalPatch\petal-patch.ini
 #pragma once
 #include <string>
 #include <vector>
@@ -9,7 +9,7 @@
 struct Settings {
     int level = 0;  // 0..2 presets, 3 custom
     int customW = 20, customH = 14, customN = 50;
-    bool sound = true, animate = true, question = false, confirm = true, night = false;
+    bool sound = true, music = true, animate = true, question = false, confirm = true, night = false;
     bool english = false;
     RECT window = {};  // empty: let Windows choose
 };

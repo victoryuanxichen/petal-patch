@@ -17,7 +17,7 @@
 
 namespace {
 constexpr UINT_PTR kClockTimer = 1, kFrameTimer = 2;
-constexpr int kOpenMs = 150, kPopMs = 220, kHopMs = 420;
+constexpr int kOpenMs = 150, kPopMs = 220, kBloomMs = 420;
 struct Level { int w, h, n; };
 constexpr Level kLevels[3] = {{10, 10, 12}, {18, 14, 40}, {28, 16, 88}};
 
@@ -118,8 +118,9 @@ void Game::runClock(bool on) {
 
 bool Game::mayAbandon() {
     if (board_.state() != State::Playing) return true;
-    if (set_.confirm && message(T_AskAbandon, MB_YESNO | MB_ICONQUESTION) != IDYES) return false;
-    if (level_ < 3 && !board_.isReplay()) {
+    const bool counts = level_ < 3 && !board_.isReplay();
+    if (set_.confirm && message(counts ? T_AskAbandon : T_AskAbandonFree, MB_YESNO | MB_ICONQUESTION) != IDYES) return false;
+    if (counts) {
         Stats s = store_.loadStats(level_);
         s.lose();
         store_.saveStats(level_, s);
@@ -150,12 +151,13 @@ void Game::start(int level) {
 
 void Game::replay() {
     if (board_.state() == State::Ready || !mayAbandon()) return;
-    board_.replay();
+    const std::vector<int> opened = board_.replay();
     running_ = false;
     ms_ = 0;
     status_.clear();
     std::fill(anim_.begin(), anim_.end(), 0);
     store_.saveGame("", 0, 0);
+    if (!opened.empty()) act(opened, opened[0]);
     redraw();
 }
 
@@ -188,9 +190,9 @@ void Game::finish(int from) {
     const int w = board_.width(), ms = static_cast<int>(std::clamp<ULONGLONG>(ms_, 1, 359999000));
     for (int i = 0; i < board_.size(); ++i) {
         const Cell& c = board_.at(i);
-        if (won && c.urchin) {
-            animate(i, 150 + (i % w + i / w) * 22, kHopMs);
-        } else if (!won && c.urchin && c.mark != Mark::Buoy && i != board_.stungAt()) {
+        if (won && c.flower) {
+            animate(i, 150 + (i % w + i / w) * 22, kBloomMs);
+        } else if (!won && c.flower && c.mark != Mark::Pin && i != board_.steppedAt()) {
             const double d = std::hypot(double(i % w - from % w), double(i / w - from / w));
             animate(i, static_cast<ULONGLONG>(120 + d * 45), kPopMs);
         }
@@ -217,7 +219,7 @@ void Game::finish(int from) {
     } else {
         status_ = t(T_Lost);
     }
-    sound(won ? Sound::Win : Sound::Sting);
+    sound(won ? Sound::Win : Sound::Oops);
 }
 
 void Game::openOrChord(int i) {
@@ -228,7 +230,7 @@ void Game::openOrChord(int i) {
 
 void Game::mark(int i) {
     if (i < 0 || !board_.cycleMark(i % board_.width(), i / board_.width(), set_.question)) return;
-    if (board_.at(i).mark == Mark::Buoy) animate(i, 0, kPopMs);
+    if (board_.at(i).mark == Mark::Pin) animate(i, 0, kPopMs);
     else anim_[i] = 0;
     sound(Sound::Mark);
     redraw();
@@ -284,7 +286,7 @@ int Game::hit(int x, int y) const {
 // Cells drawn as pressed while a button is held.
 bool Game::previewed(int i) const {
     if (hot_ < 0 || !leftDown_ || board_.finished()) return false;
-    if (board_.at(i).open || board_.at(i).mark == Mark::Buoy) return false;
+    if (board_.at(i).open || board_.at(i).mark == Mark::Pin) return false;
     if (i == hot_) return true;
     const int w = board_.width();
     return both_ && std::abs(i % w - hot_ % w) <= 1 && std::abs(i / w - hot_ / w) <= 1;
@@ -298,30 +300,37 @@ void Game::paintCell(Gdiplus::Graphics& g, int i, ULONGLONG now) {
         p = now <= anim_[i] ? 0.f : std::min(1.f, float(now - anim_[i]) / animLen_[i]);
         if (p >= 1) anim_[i] = 0;
     }
-    const Art::Id water = static_cast<Art::Id>(Art::Water0 + (i * 7 + i / w * 5) % 3);
+    const Art::Id leaf = static_cast<Art::Id>(Art::Leaf0 + (i * 7 + i / w * 5) % 3);
     const float pop = p >= 1 ? 1.f : p <= 0 ? 0.f : 1 + 2.2f * std::pow(p - 1, 3.f) + 1.2f * (p - 1) * (p - 1);
 
-    if (c.open || (board_.state() == State::Lost && c.urchin && c.mark != Mark::Buoy)) {
-        art_.draw(g, c.open && c.urchin ? Art::SandHit : Art::Sand, x, y);
-        if (c.urchin) {
-            if (p <= 0) art_.draw(g, water, x, y);
-            else if (p >= 1) art_.draw(g, Art::Urchin, x, y);
-            else art_.draw(g, Art::Urchin, x, y, pop);
+    const bool shown = c.flower && (c.open || board_.state() == State::Won ||
+                                    (board_.state() == State::Lost && c.mark != Mark::Pin));
+    if (c.open || shown) {
+        art_.draw(g, c.open && c.flower ? Art::SoilHit : Art::Soil, x, y);
+        if (c.flower) {
+            const Art::Id kind = static_cast<Art::Id>(Art::Flower0 + (i * 5 + i / w * 3) % 3);
+            if (p <= 0) {  // not in bloom yet
+                art_.draw(g, leaf, x, y);
+                if (c.mark == Mark::Pin) art_.draw(g, Art::Pin, x, y);
+            } else if (p >= 1) {
+                art_.draw(g, kind, x, y);
+            } else {
+                art_.draw(g, kind, x, y, pop);
+            }
         } else {
             if (c.around && p > .3f) art_.draw(g, static_cast<Art::Id>(Art::Num1 + c.around - 1), x, y);
-            if (p <= 0) art_.draw(g, water, x, y);
-            else if (p < 1) art_.draw(g, water, x, y, 1 - p);  // the water drains away
+            if (p <= 0) art_.draw(g, leaf, x, y);
+            else if (p < 1) art_.draw(g, leaf, x, y, 1 - p);  // the leaves shrink away
         }
         return;
     }
     const bool hot = i == hot_ && !leftDown_ && !board_.finished();
-    art_.draw(g, previewed(i) ? Art::WaterDown : hot ? Art::WaterHot : water, x, y);
+    art_.draw(g, previewed(i) ? Art::LeafDown : hot ? Art::LeafHot : leaf, x, y);
     if (c.mark == Mark::Question) art_.draw(g, Art::Question, x, y);
-    if (c.mark == Mark::Buoy) {
-        if (p >= 1) art_.draw(g, Art::Buoy, x, y);
-        else if (board_.state() == State::Won) art_.draw(g, Art::Buoy, x, y, 1, -cell_ * .3f * std::sin(p * 3.14159f));
-        else art_.draw(g, Art::Buoy, x, y, pop);
-        if (board_.state() == State::Lost && !c.urchin) art_.draw(g, Art::Cross, x, y);
+    if (c.mark == Mark::Pin) {
+        if (p >= 1) art_.draw(g, Art::Pin, x, y);
+        else art_.draw(g, Art::Pin, x, y, pop);
+        if (board_.state() == State::Lost && !c.flower) art_.draw(g, Art::Cross, x, y);
     }
 }
 
@@ -338,7 +347,7 @@ void Game::paintHud(HDC dc, Gdiplus::Graphics& g) {
     SolidBrush b(Color(hotButton_ ? th.panelHot : th.panel));
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.FillPath(&b, &p);
-    Pen edge(Color(th.waterBottom), REAL(dip(pressButton_ ? 3 : 1)));
+    Pen edge(Color(th.leafBottom), REAL(dip(pressButton_ ? 3 : 1)));
     g.DrawPath(&edge, &p);
     g.Flush(FlushIntentionSync);
 
@@ -359,7 +368,7 @@ void Game::paintHud(HDC dc, Gdiplus::Graphics& g) {
 
     SetTextColor(dc, th.text);
     SelectObject(dc, big_);
-    const std::wstring left = std::to_wstring(board_.urchins() - board_.buoys());
+    const std::wstring left = std::to_wstring(board_.flowers() - board_.pins());
     RECT a = {dip(14) + dip(30), 0, button_.left, dip(60)};
     DrawTextW(dc, left.c_str(), -1, &a, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     const int s = static_cast<int>(elapsed() / 1000);
@@ -384,9 +393,9 @@ void Game::paint(HDC target) {
         const ULONGLONG now = GetTickCount64();
         for (int i = 0; i < board_.size(); ++i) paintCell(g, i, now);
         if (showFocus_) art_.draw(g, Art::Focus, left_ + focus_ % board_.width() * cell_, top_ + focus_ / board_.width() * cell_);
-        // Counter icon: an urchin, drawn from the same sprite.
-        const float want = float(dip(26));
-        art_.draw(g, Art::Urchin, dip(14) + int(want - cell_) / 2, dip(30) - cell_ / 2, want / cell_);
+        // Counter icon: a flower, drawn from the same sprite.
+        const float want = float(dip(30));
+        art_.draw(g, Art::Flower0, dip(14) + int(want - cell_) / 2, dip(30) - cell_ / 2, want / cell_);
         paintHud(back.dc, g);
     }
     BitBlt(target, 0, 0, r.right, r.bottom, back.dc, 0, 0, SRCCOPY);
@@ -426,6 +435,7 @@ void Game::rebuildMenu() {
     rule(game);
     add(game, IDM_EXIT, t(T_Exit));
     add(opt, IDM_SOUND, t(T_Sound), set_.sound);
+    add(opt, IDM_MUSIC, t(T_Music), set_.music);
     add(opt, IDM_ANIMATE, t(T_Animate), set_.animate);
     add(opt, IDM_QUESTION, t(T_Question), set_.question);
     add(opt, IDM_CONFIRM, t(T_Confirm), set_.confirm);
@@ -485,7 +495,7 @@ INT_PTR CALLBACK Game::customProc(HWND d, UINT m, WPARAM w, LPARAM l) {
         SetWindowTextW(d, g.t(T_Custom));
         SetDlgItemTextW(d, IDC_L1, g.t(T_Width));
         SetDlgItemTextW(d, IDC_L2, g.t(T_Height));
-        SetDlgItemTextW(d, IDC_L3, g.t(T_Urchins));
+        SetDlgItemTextW(d, IDC_L3, g.t(T_Flowers));
         SetDlgItemTextW(d, IDOK, g.t(T_Ok));
         SetDlgItemTextW(d, IDCANCEL, g.t(T_Cancel));
         SetDlgItemInt(d, IDC_W, g.set_.customW, FALSE);
@@ -502,7 +512,7 @@ INT_PTR CALLBACK Game::customProc(HWND d, UINT m, WPARAM w, LPARAM l) {
         const int in[3] = {int(GetDlgItemInt(d, IDC_W, nullptr, FALSE)), int(GetDlgItemInt(d, IDC_H, nullptr, FALSE)),
                            int(GetDlgItemInt(d, IDC_N, nullptr, FALSE))};
         const int bw = std::clamp(in[0], Board::MinW, Board::MaxW), bh = std::clamp(in[1], Board::MinH, Board::MaxH);
-        const int bn = std::clamp(in[2], Board::MinUrchins, Board::maxUrchins(bw, bh));
+        const int bn = std::clamp(in[2], Board::MinFlowers, Board::maxFlowers(bw, bh));
         if (bw != in[0] || bh != in[1] || bn != in[2]) {
             SetDlgItemInt(d, IDC_W, bw, FALSE);
             SetDlgItemInt(d, IDC_H, bh, FALSE);
@@ -575,7 +585,8 @@ void Game::command(int id) {
             if (mayAbandon()) start(id - IDM_LEVEL0);
             break;
         case IDM_CUSTOM: if (dialog(IDD_CUSTOM, customProc) && mayAbandon()) start(3); break;
-        case IDM_SOUND: toggle(set_.sound); if (!set_.sound) stopSound(); break;
+        case IDM_SOUND: toggle(set_.sound); break;
+        case IDM_MUSIC: toggle(set_.music); setMusic(set_.music); break;
         case IDM_ANIMATE:
             toggle(set_.animate);
             std::fill(anim_.begin(), anim_.end(), 0);
@@ -705,6 +716,7 @@ LRESULT Game::handle(UINT m, WPARAM w, LPARAM l) {
             return 0;
         }
         case WM_SIZE:
+            setMusic(set_.music && w != SIZE_MINIMIZED);
             if (w == SIZE_MINIMIZED) {
                 runClock(false);
             } else {
@@ -733,7 +745,7 @@ LRESULT Game::handle(UINT m, WPARAM w, LPARAM l) {
             DestroyWindow(hwnd_);
             return 0;
         case WM_DESTROY:
-            stopSound();
+            closeSound();
             art_.clear();
             DeleteObject(font_);
             DeleteObject(big_);
@@ -762,7 +774,7 @@ bool Game::create(HINSTANCE inst, int show) {
     wc.hIconSm = static_cast<HICON>(LoadImageW(inst, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
                                                GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.lpszClassName = L"UrchinShoalWindow";
+    wc.lpszClassName = L"PetalPatchWindow";
     if (!RegisterClassExW(&wc)) return false;
 
     set_ = store_.loadSettings();
@@ -797,9 +809,9 @@ bool Game::create(HINSTANCE inst, int show) {
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     // One copy at a time, so two windows never fight over the saved game.
-    HANDLE mutex = CreateMutexW(nullptr, FALSE, L"UrchinShoalSingleInstance");
+    HANDLE mutex = CreateMutexW(nullptr, FALSE, L"PetalPatchSingleInstance");
     if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
-        if (HWND other = FindWindowW(L"UrchinShoalWindow", nullptr)) {
+        if (HWND other = FindWindowW(L"PetalPatchWindow", nullptr)) {
             if (IsIconic(other)) ShowWindow(other, SW_RESTORE);
             SetForegroundWindow(other);
         }

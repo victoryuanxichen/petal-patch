@@ -11,24 +11,19 @@ def icon(size):
     d = ImageDraw.Draw(im)
     mask = Image.new("L", (s, s))
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, s - 1, s - 1), s * 0.2, fill=255)
-    d.rectangle((0, 0, s, s), fill=(245, 230, 200))
-    # Sea with a wavy edge over the sand.
-    edge = [(x, s * (0.40 + 0.05 * sin(x / s * 4 * pi))) for x in range(0, s + 1, 4)]
-    d.polygon([(0, 0), *edge, (s, s * 0.4), (s, 0)], fill=(47, 140, 140))
+    for y in range(s):  # leafy green, darker towards the bottom
+        k = y / s
+        d.line((0, y, s, y), fill=(int(134 - 52 * k), int(197 - 43 * k), int(88 - 25 * k)))
     c = s / 2
-    pts = []
-    n = 13 if size < 32 else 17
-    for i in range(n * 2):
-        r = s * (0.23 if i % 2 else (0.45 if i % 4 else 0.38))
-        a = pi * i / n - pi / 2
-        pts.append((c + r * cos(a), c + r * sin(a)))
-    d.polygon(pts, fill=(62, 34, 88))
-    r = s * 0.22
-    d.ellipse((c - r, c - r, c + r, c + r), fill=(128, 78, 168))
-    for i in range(5):
-        a, r = 2 * pi * i / 5 - pi / 2, s * 0.03
-        x, y = c + s * 0.125 * cos(a), c + s * 0.125 * sin(a)
-        d.ellipse((x - r, y - r, x + r, y + r), fill=(244, 204, 232))
+    # Five coral petals around a golden centre.
+    for length, r, colour in ((0.23, 0.185, (255, 128, 112)), (0.17, 0.06, (255, 184, 160))):
+        for i in range(5):
+            a = 2 * pi * i / 5 - pi / 2
+            x, y, q = c + s * length * cos(a), c + s * length * sin(a), s * r
+            d.ellipse((x - q, y - q, x + q, y + q), fill=colour)
+    for r, colour in ((0.12, (255, 226, 110)), (0.055, (232, 160, 48))):
+        q = s * r
+        d.ellipse((c - q, c - q, c + q, c + q), fill=colour)
     im.putalpha(mask)
     return im.resize((size, size), Image.LANCZOS)
 

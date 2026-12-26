@@ -1,85 +1,151 @@
-// Sound effects are synthesised at first use; there are no audio files.
 #include "sound.h"
 
 #include "win.h"
 #include <mmsystem.h>
 
-#include <cmath>
+#include <condition_variable>
 #include <cstdint>
-#include <cstring>
-#include <vector>
+#include <mutex>
+#include <thread>
 
 namespace {
-constexpr int kRate = 22050;
-constexpr double kTau = 6.283185307179586;
+constexpr int kBlock = 640, kBlocks = 4;  // 20 ms each, so effects start within about 80 ms
+constexpr float kMusicGain = .38f, kEffectGain = .68f;
 
-struct Track {
-    std::vector<double> v;
-    // Sine gliding from f0 to f1 with a soft attack and an exponential tail.
-    void tone(double at, double len, double f0, double f1, double gain) {
-        const size_t start = static_cast<size_t>(at * kRate), n = static_cast<size_t>(len * kRate);
-        if (v.size() < start + n) v.resize(start + n);
-        double phase = 0;
-        for (size_t i = 0; i < n; ++i) {
-            const double p = double(i) / n;
-            phase += kTau * (f0 + (f1 - f0) * p) / kRate;
-            const double env = std::min(1.0, i / (0.004 * kRate)) * std::exp(-4 * p) * (1 - p);
-            v[start + i] += gain * env * (std::sin(phase) + 0.2 * std::sin(2 * phase));
+class Mixer {
+public:
+    void play(Sound s) {
+        const auto samples = renderSound(s, s == Sound::Open ? step_++ * 3 : 0);
+        std::lock_guard<std::mutex> l(m_);
+        if (voices_.size() >= 8) voices_.erase(voices_.begin());
+        voices_.push_back({samples, 0});
+        wake();
+    }
+    void music(bool on) {
+        std::lock_guard<std::mutex> l(m_);
+        if (on == musicOn_) return;
+        musicOn_ = on;
+        if (on) wake();
+    }
+    void close() {
+        {
+            std::lock_guard<std::mutex> l(m_);
+            stop_ = true;
+        }
+        cv_.notify_all();
+        if (thread_.joinable()) thread_.join();
+    }
+
+private:
+    struct Voice { std::vector<float> v; size_t at; };
+
+    void wake() {  // m_ is held
+        if (stop_) return;
+        if (!thread_.joinable()) thread_ = std::thread([this] { run(); });
+        cv_.notify_all();
+    }
+    bool wanted() const { return musicOn_ || level_ > 0 || !voices_.empty(); }  // m_ is held
+
+    void run() {
+        const std::vector<float> song = renderMusic();
+        for (;;) {
+            {
+                std::unique_lock<std::mutex> l(m_);
+                cv_.wait(l, [this] { return stop_ || wanted(); });
+                if (stop_) return;
+            }
+            if (!stream(song)) {
+                // No usable sound device. Drop the effects and try again a little later.
+                std::unique_lock<std::mutex> l(m_);
+                voices_.clear();
+                level_ = 0;
+                cv_.wait_for(l, std::chrono::seconds(3), [this] { return stop_; });
+            }
         }
     }
-    void noise(double at, double len, double gain) {
-        const size_t start = static_cast<size_t>(at * kRate), n = static_cast<size_t>(len * kRate);
-        if (v.size() < start + n) v.resize(start + n);
-        uint32_t r = 12345;
-        double low = 0;
-        for (size_t i = 0; i < n; ++i) {
-            r = r * 1664525u + 1013904223u;
-            low += 0.12 * ((r >> 16) / 32768.0 - 1 - low);
-            v[start + i] += gain * low * std::exp(-5.0 * i / n);
+
+    // Keeps the device open only while there is something to hear. Returns false on a device error.
+    bool stream(const std::vector<float>& song) {
+        WAVEFORMATEX f = {};
+        f.wFormatTag = WAVE_FORMAT_PCM;
+        f.nChannels = 1;
+        f.nSamplesPerSec = kSampleRate;
+        f.wBitsPerSample = 16;
+        f.nBlockAlign = 2;
+        f.nAvgBytesPerSec = kSampleRate * 2;
+        HANDLE done = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        HWAVEOUT out = nullptr;
+        if (waveOutOpen(&out, WAVE_MAPPER, &f, reinterpret_cast<DWORD_PTR>(done), 0, CALLBACK_EVENT) != MMSYSERR_NOERROR) {
+            CloseHandle(done);
+            return false;
         }
+        int16_t data[kBlocks][kBlock];
+        WAVEHDR h[kBlocks] = {};
+        for (int i = 0; i < kBlocks; ++i) {
+            h[i].lpData = reinterpret_cast<LPSTR>(data[i]);
+            h[i].dwBufferLength = sizeof data[i];
+            waveOutPrepareHeader(out, &h[i], sizeof h[i]);
+            h[i].dwFlags |= WHDR_DONE;
+        }
+        bool ok = true;
+        int quiet = 0;  // silent blocks in a row
+        while (ok && quiet < 100) {
+            bool wrote = false;
+            for (int i = 0; ok && i < kBlocks; ++i) {
+                if (!(h[i].dwFlags & WHDR_DONE)) continue;
+                if (!mix(data[i], song, quiet)) goto end;
+                h[i].dwFlags &= ~WHDR_DONE;
+                ok = waveOutWrite(out, &h[i], sizeof h[i]) == MMSYSERR_NOERROR;
+                wrote = true;
+            }
+            // A second without a finished block means the device has gone.
+            if (!wrote && WaitForSingleObject(done, 1000) != WAIT_OBJECT_0) ok = false;
+        }
+    end:
+        waveOutReset(out);
+        for (auto& b : h) waveOutUnprepareHeader(out, &b, sizeof b);
+        waveOutClose(out);
+        CloseHandle(done);
+        return ok;
     }
-    std::vector<uint8_t> wav() const {
-        const uint32_t bytes = static_cast<uint32_t>(v.size() * 2);
-        std::vector<uint8_t> out(44 + bytes);
-        auto u32 = [&](int o, uint32_t x) { std::memcpy(&out[o], &x, 4); };
-        auto u16 = [&](int o, uint16_t x) { std::memcpy(&out[o], &x, 2); };
-        std::memcpy(&out[0], "RIFF", 4);
-        u32(4, 36 + bytes);
-        std::memcpy(&out[8], "WAVEfmt ", 8);
-        u32(16, 16), u16(20, 1), u16(22, 1), u32(24, kRate), u32(28, kRate * 2), u16(32, 2), u16(34, 16);
-        std::memcpy(&out[36], "data", 4);
-        u32(40, bytes);
-        for (size_t i = 0; i < v.size(); ++i)
-            u16(static_cast<int>(44 + 2 * i), static_cast<uint16_t>(static_cast<int16_t>(std::clamp(v[i], -1.0, 1.0) * 32000)));
-        return out;
+
+    bool mix(int16_t* out, const std::vector<float>& song, int& quiet) {
+        std::lock_guard<std::mutex> l(m_);
+        if (stop_) return false;
+        quiet = wanted() ? 0 : quiet + 1;
+        for (int i = 0; i < kBlock; ++i) {
+            // Music fades in and out instead of clicking.
+            level_ = std::clamp(level_ + (musicOn_ ? 1.f : -1.f) / (kSampleRate * .4f), 0.f, 1.f);
+            float x = 0;
+            if (level_ > 0) {
+                x = song[at_] * level_ * kMusicGain;
+                at_ = (at_ + 1) % song.size();
+            }
+            for (Voice& v : voices_)
+                if (v.at < v.v.size()) x += v.v[v.at++] * kEffectGain;
+            out[i] = static_cast<int16_t>(std::clamp(x, -1.f, 1.f) * 32000);
+        }
+        voices_.erase(std::remove_if(voices_.begin(), voices_.end(), [](const Voice& v) { return v.at >= v.v.size(); }),
+                      voices_.end());
+        return true;
     }
+
+    std::mutex m_;
+    std::condition_variable cv_;
+    std::thread thread_;
+    std::vector<Voice> voices_;
+    bool musicOn_ = false, stop_ = false;
+    float level_ = 0;
+    size_t at_ = 0;
+    int step_ = 0;
 };
 
-std::vector<uint8_t> make(Sound s) {
-    Track t;
-    switch (s) {
-        case Sound::Open: t.tone(0, .09, 420, 760, .35); break;
-        case Sound::Flood:
-            for (int i = 0; i < 5; ++i) t.tone(i * .045, .11, 330 + i * 70, 620 + i * 110, .28);
-            break;
-        case Sound::Mark: t.tone(0, .06, 900, 700, .3), t.tone(.05, .10, 1180, 1120, .25); break;
-        case Sound::Sting: t.noise(0, .55, 1.2), t.tone(0, .6, 210, 55, .6); break;
-        default: {
-            const double notes[] = {349.2, 523.3, 466.2, 698.5, 587.3, 880.0};
-            const double at[] = {0, .13, .22, .38, .47, .64};
-            for (int i = 0; i < 6; ++i) t.tone(at[i], i == 5 ? .9 : .4, notes[i], notes[i], .3);
-        }
-    }
-    return t.wav();
+Mixer& mixer() {
+    static Mixer m;
+    return m;
 }
 }  // namespace
 
-void playSound(Sound s) {
-    // Buffers live for the whole process: SND_ASYNC keeps reading them after we return.
-    static std::vector<uint8_t> cache[static_cast<int>(Sound::Count)];
-    auto& w = cache[static_cast<int>(s)];
-    if (w.empty()) w = make(s);
-    PlaySoundW(reinterpret_cast<LPCWSTR>(w.data()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
-}
-
-void stopSound() { PlaySoundW(nullptr, nullptr, 0); }
+void playSound(Sound s) { mixer().play(s); }
+void setMusic(bool on) { mixer().music(on); }
+void closeSound() { mixer().close(); }

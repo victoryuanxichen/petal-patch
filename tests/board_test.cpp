@@ -21,10 +21,41 @@ static void firstClickIsSafe() {
         auto opened = b.open(x, y, rng);
         CHECK(b.state() != State::Lost);
         CHECK(!opened.empty());
-        int urchins = 0;
-        for (int i = 0; i < b.size(); ++i) urchins += b.at(i).urchin;
-        CHECK(urchins == b.urchins());
+        int flowers = 0;
+        for (int i = 0; i < b.size(); ++i) flowers += b.at(i).flower;
+        CHECK(flowers == b.flowers());
         CHECK(b.at(x, y).around == 0);
+        CHECK(opened.size() >= 4);
+    }
+}
+
+// Every cell of every allowed board size, at the highest flower count.
+static void firstClickAlwaysOpensBlankArea() {
+    std::mt19937 rng(9);
+    for (int w = Board::MinW; w <= Board::MaxW; w += 4)
+        for (int h = Board::MinH; h <= Board::MaxH; h += 4)
+            for (int i = 0; i < w * h; ++i) {
+                Board b;
+                b.reset(w, h, 9999);
+                const auto opened = b.open(i % w, i / w, rng);
+                CHECK(b.at(i).open && !b.at(i).flower && b.at(i).around == 0);
+                CHECK(opened.size() >= 4 && b.state() != State::Lost);
+            }
+}
+
+static void replayStartsWithTheSameBlankArea() {
+    std::mt19937 rng(10);
+    for (int t = 0; t < 500; ++t) {
+        Board b;
+        b.reset(18, 14, 40);
+        auto first = b.open(t % 18, t % 14, rng);
+        const int start = first[0];
+        while (!b.finished()) b.open(rng() % 18, rng() % 14, rng);
+        const auto again = b.replay();
+        CHECK(again == first && again[0] == start && b.at(start).around == 0);
+        CHECK(b.isReplay() && b.state() == State::Playing);
+        Board c;  // and still after closing and reopening the game
+        CHECK(c.load(b.save()) && c.replay() == first);
     }
 }
 
@@ -33,7 +64,7 @@ static void fullestBoardStillSafe() {
     for (int t = 0; t < 300; ++t) {
         Board b;
         b.reset(8, 8, 9999);
-        CHECK(b.urchins() == 49);
+        CHECK(b.flowers() == 49);
         b.open(t % 8, t / 8 % 8, rng);
         CHECK(b.state() != State::Lost);
     }
@@ -50,7 +81,7 @@ static void floodAndWin() {
     auto opened = b.open(4, 4, rng);
     CHECK(opened.size() == 62);
     CHECK(b.state() == State::Won);
-    CHECK(b.at(0, 0).mark == Mark::Buoy && b.buoys() == 2);
+    CHECK(b.at(0, 0).mark == Mark::Pin && b.pins() == 2);
     CHECK(!b.cycleMark(0, 0, true));
     CHECK(b.open(0, 0, rng).empty());
 }
@@ -60,13 +91,13 @@ static void loseAndReplay() {
     Board b;
     b.setLayout(kLayout);
     b.open(7, 7, rng);
-    CHECK(b.state() == State::Lost && b.stungAt() == 63);
+    CHECK(b.state() == State::Lost && b.steppedAt() == 63);
     b.replay();
     CHECK(b.isReplay() && b.state() == State::Ready && openCount(b) == 0);
-    CHECK(b.at(0, 0).urchin && b.at(7, 7).urchin);
+    CHECK(b.at(0, 0).flower && b.at(7, 7).flower);
 }
 
-static void buoyBlocksOpenAndFlood() {
+static void pinBlocksOpenAndFlood() {
     std::mt19937 rng(5);
     Board b;
     b.setLayout(kLayout);
@@ -86,16 +117,16 @@ static void chording() {
                  "........", "........", "........", "........"});
     b.open(1, 0, rng);
     CHECK(b.at(1, 0).around == 1 && openCount(b) == 1);
-    CHECK(b.chord(1, 0).empty());  // not enough buoys
+    CHECK(b.chord(1, 0).empty());  // not enough pins
     b.cycleMark(0, 0, false);
     CHECK(!b.chord(1, 0).empty());
     CHECK(b.state() != State::Lost);
 
     b.replay();
     b.open(1, 0, rng);
-    b.cycleMark(1, 1, false);  // wrong buoy
+    b.cycleMark(1, 1, false);  // wrong pin
     b.chord(1, 0);
-    CHECK(b.state() == State::Lost && b.stungAt() == 0);
+    CHECK(b.state() == State::Lost && b.steppedAt() == 0);
 }
 
 static void saveLoad() {
@@ -129,10 +160,10 @@ static void randomPlayoutsAlwaysEnd() {
         while (!b.finished()) b.open(rng() % 10, rng() % 10, rng);
         if (b.state() == State::Won) {
             ++won;
-            CHECK(openCount(b) == b.size() - b.urchins());
+            CHECK(openCount(b) == b.size() - b.flowers());
         } else {
             ++lost;
-            CHECK(b.at(b.stungAt()).urchin);
+            CHECK(b.at(b.steppedAt()).flower);
         }
     }
     CHECK(won > 0 && lost > 0);
@@ -140,10 +171,12 @@ static void randomPlayoutsAlwaysEnd() {
 
 int main() {
     firstClickIsSafe();
+    firstClickAlwaysOpensBlankArea();
+    replayStartsWithTheSameBlankArea();
     fullestBoardStillSafe();
     floodAndWin();
     loseAndReplay();
-    buoyBlocksOpenAndFlood();
+    pinBlocksOpenAndFlood();
     chording();
     saveLoad();
     randomPlayoutsAlwaysEnd();

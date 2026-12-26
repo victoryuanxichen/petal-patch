@@ -22,9 +22,9 @@ void Stats::lose() {
 Store::Store() {
     wchar_t dir[MAX_PATH] = L".";
     SHGetFolderPathW(nullptr, CSIDL_APPDATA | CSIDL_FLAG_CREATE, nullptr, 0, dir);
-    path_ = std::wstring(dir) + L"\\UrchinShoal";
+    path_ = std::wstring(dir) + L"\\PetalPatch";
     CreateDirectoryW(path_.c_str(), nullptr);
-    path_ += L"\\urchin-shoal.ini";
+    path_ += L"\\petal-patch.ini";
 }
 
 std::wstring Store::get(const wchar_t* section, const wchar_t* key) const {
@@ -49,6 +49,7 @@ Settings Store::loadSettings() const {
     s.customH = num(k, L"customH", s.customH);
     s.customN = num(k, L"customN", s.customN);
     s.sound = num(k, L"sound", s.sound);
+    s.music = num(k, L"music", s.music);
     s.animate = num(k, L"animate", s.animate);
     s.question = num(k, L"question", s.question);
     s.confirm = num(k, L"confirm", s.confirm);
@@ -65,6 +66,7 @@ void Store::saveSettings(const Settings& s) const {
     put(k, L"customH", s.customH);
     put(k, L"customN", s.customN);
     put(k, L"sound", s.sound);
+    put(k, L"music", s.music);
     put(k, L"animate", s.animate);
     put(k, L"question", s.question);
     put(k, L"confirm", s.confirm);

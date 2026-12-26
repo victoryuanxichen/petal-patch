@@ -38,10 +38,10 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "FileDescription", "Urchin Shoal"
+            VALUE "FileDescription", "Petal Patch"
             VALUE "FileVersion", "1.0.0"
-            VALUE "OriginalFilename", "UrchinShoal.exe"
-            VALUE "ProductName", "Urchin Shoal"
+            VALUE "OriginalFilename", "PetalPatch.exe"
+            VALUE "ProductName", "Petal Patch"
             VALUE "ProductVersion", "1.0.0"
         END
     END
