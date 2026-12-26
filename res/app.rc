@@ -1,0 +1,52 @@
+#include <windows.h>
+#include "../src/resource.h"
+
+IDI_APP ICON "app.ico"
+1 RT_MANIFEST "app.manifest"
+
+IDD_CUSTOM DIALOGEX 0, 0, 190, 98
+STYLE DS_MODALFRAME | DS_SHELLFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU
+FONT 9, "MS Shell Dlg 2"
+BEGIN
+    LTEXT "", IDC_L1, 12, 14, 112, 10
+    EDITTEXT IDC_W, 130, 11, 48, 14, ES_NUMBER | ES_AUTOHSCROLL
+    LTEXT "", IDC_L2, 12, 34, 112, 10
+    EDITTEXT IDC_H, 130, 31, 48, 14, ES_NUMBER | ES_AUTOHSCROLL
+    LTEXT "", IDC_L3, 12, 54, 112, 10
+    EDITTEXT IDC_N, 130, 51, 48, 14, ES_NUMBER | ES_AUTOHSCROLL
+    DEFPUSHBUTTON "", IDOK, 72, 76, 50, 15
+    PUSHBUTTON "", IDCANCEL, 128, 76, 50, 15
+END
+
+IDD_STATS DIALOGEX 0, 0, 250, 140
+STYLE DS_MODALFRAME | DS_SHELLFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU
+FONT 9, "MS Shell Dlg 2"
+BEGIN
+    COMBOBOX IDC_LEVEL, 12, 10, 226, 80, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL
+    LTEXT "", IDC_BODY, 12, 32, 108, 78
+    LTEXT "", IDC_TIMES, 128, 32, 112, 78
+    PUSHBUTTON "", IDC_RESET, 12, 118, 60, 15
+    DEFPUSHBUTTON "", IDOK, 188, 118, 50, 15
+END
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "Urchin Shoal"
+            VALUE "FileVersion", "1.0.0"
+            VALUE "OriginalFilename", "UrchinShoal.exe"
+            VALUE "ProductName", "Urchin Shoal"
+            VALUE "ProductVersion", "1.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

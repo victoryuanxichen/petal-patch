@@ -1,0 +1,67 @@
+name: build
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64
+      - name: Test the game rules
+        run: cmake -B build-test && cmake --build build-test -j4 && ctest --test-dir build-test --output-on-failure
+      - name: Build the Windows program
+        run: cmake -B build -DCMAKE_TOOLCHAIN_FILE=tools/mingw-w64.cmake && cmake --build build -j4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UrchinShoal
+          path: build/UrchinShoal.exe
+          if-no-files-found: error
+
+  windows:  # start the real program on real Windows
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: UrchinShoal }
+      - name: Start, screenshot, close
+        shell: pwsh
+        run: |
+          $p = Start-Process .\UrchinShoal.exe -PassThru
+          Start-Sleep 5
+          if ($p.HasExited) { throw "exited early with code $($p.ExitCode)" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
+          $i.Save("$PWD\screenshot.png")
+          if (-not $p.CloseMainWindow()) { throw "no main window" }
+          if (-not $p.WaitForExit(10000)) { throw "did not close" }
+          if ($p.ExitCode -ne 0) { throw "exit code $($p.ExitCode)" }
+          if (-not (Test-Path "$env:APPDATA\UrchinShoal\urchin-shoal.ini")) { throw "settings were not saved" }
+      - uses: actions/upload-artifact@v4
+        with: { name: screenshot, path: screenshot.png }
+
+  release:  # publishes once per version number in CMakeLists.txt
+    needs: windows
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: UrchinShoal }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="v$(sed -n 's/^project(.* VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+          gh release view "$v" >/dev/null 2>&1 && exit 0
+          gh release create "$v" UrchinShoal.exe --target "$GITHUB_SHA" --title "Urchin Shoal $v" \
+            --notes "下载 UrchinShoal.exe，双击即可运行（Windows 10 / 11，64 位）。"
