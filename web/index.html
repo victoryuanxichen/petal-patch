@@ -46,6 +46,13 @@ input[type=number]{width:110px;min-height:44px;font-size:16px;border:2px solid v
 input[type=checkbox]{width:24px;height:24px;accent-color:var(--go)}
 select{min-height:44px;font-size:16px;border:2px solid var(--line);border-radius:10px;padding:0 10px;background:var(--card);width:100%;margin-bottom:12px}
 .row{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}.row button:not(.go){background:var(--line)}
+#dWon{text-align:center;width:min(380px,calc(100vw - 32px))}
+#dWon[open]{animation:pop .35s cubic-bezier(.3,1.5,.5,1)}
+#dWon canvas{width:260px;height:56px;max-width:100%}
+#dWon h2{margin:4px 0 8px;font:800 52px/1.05 Nunito,"Avenir Next",system-ui,sans-serif;color:light-dark(#c9402f,#ffa08c)}
+#dWon p{font-size:18px}#dWon .row{justify-content:center}
+@keyframes pop{from{transform:scale(.4);opacity:0}}
+@media(prefers-reduced-motion:reduce){#dWon[open]{animation:none}}
 @media(max-width:600px){h1{font-size:30px}#planter{padding:8px 8px 12px}#again{padding:4px 12px}main{padding-inline:8px}header{padding-inline:8px}button{padding:0 11px}}
 </style>
 </head>
@@ -93,6 +100,8 @@ select{min-height:44px;font-size:16px;border:2px solid var(--line);border-radius
   <label><span data-t="height"></span><input type="number" id="cH" inputmode="numeric"></label>
   <label><span data-t="flowers"></span><input type="number" id="cN" inputmode="numeric"></label>
   <div class="row"><button type="button" id="cCancel" data-t="cancel"></button><button class="go" data-t="start"></button></div></form></dialog>
+<dialog id="dWon" aria-labelledby="wonTitle"><canvas id="wonFlowers" width="520" height="112" aria-hidden="true"></canvas><h2 id="wonTitle">You Won!</h2><p id="wonText"></p>
+  <form method="dialog" class="row"><button data-t="admire"></button><button class="go" value="again" data-t="playAgain" autofocus></button></form></dialog>
 <dialog id="dAsk"><p id="askText"></p><form method="dialog" class="row"><button value="no" data-t="keep"></button><button class="go" value="yes" data-t="abandon"></button></form></dialog>
 
 <script src="board.js"></script>

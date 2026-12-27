@@ -16,6 +16,8 @@ const TEXT = {
   confirm: ['放弃对局前询问', 'Ask before abandoning a game'], close: ['关闭', 'Close'], cancel: ['取消', 'Cancel'], start: ['开始', 'Start'],
   width: ['宽度（8–40）', 'Width (8–40)'], height: ['高度（8–24）', 'Height (8–24)'], flowers: ['花朵数量（至少 5）', 'Flowers (at least 5)'],
   fastest: ['最快用时', 'Fastest times'], none: ['暂无', 'None yet'], reset: ['清空', 'Reset'], keep: ['继续玩', 'Keep playing'], abandon: ['放弃', 'Abandon'],
+  wonTime: ['恭喜！用时 ', 'Congratulations! Time: '], wonBest: ['恭喜，新纪录！用时 ', 'Congratulations, a new record! '],
+  admire: ['继续赏花', 'See the garden'], playAgain: ['再来一局', 'Play again'],
   askLoss: ['放弃当前这局吗？它会计为一次失败。', 'Abandon the current game? It will count as a loss.'], askFree: ['放弃当前这局吗？', 'Abandon the current game?']
 };
 const KEYS = [
@@ -165,6 +167,17 @@ function finish(from) {
   }
   status = won ? t(record ? 'best' : 'won') + seconds(time) : t('lost');
   say(won ? 'win' : 'oops');
+  if (won) celebrate(t(record ? 'wonBest' : 'wonTime') + seconds(time));
+}
+// Opens the "You Won!" card once every flower has bloomed, unless a new game has started by then.
+let cheer = 0;
+function celebrate(text) {
+  const last = Math.max(0, ...[...anim.values()].map(a => a.at + a.len - performance.now()));
+  cheer = setTimeout(async () => {
+    if (document.querySelector('dialog[open]')) return;
+    $('wonText').textContent = text;
+    if (await ask($('dWon')) === 'again') fresh();
+  }, last);
 }
 function lose(s) { s.played++; s.streak = Math.min(s.streak, 0) - 1; s.worstLosses = Math.max(s.worstLosses, -s.streak); }
 
@@ -181,7 +194,7 @@ async function mayAbandon() {
 const show = d => { if (!d.open) { d.returnValue = ''; d.showModal(); syncClock(); } };
 const ask = d => new Promise(r => { if (d.open) return r(''); show(d); d.addEventListener('close', () => r(d.returnValue), { once: true }); });
 
-function clear() { clock(false); ms = 0; status = ''; anim.clear(); hot = -1; }
+function clear() { clearTimeout(cheer); clock(false); ms = 0; status = ''; anim.clear(); hot = -1; }
 async function fresh(to = level) {
   if (!await mayAbandon()) return;
   level = set.level = to;
@@ -383,6 +396,12 @@ setInterval(() => { if (running) hud(); }, 200);
 
 words();
 Art.flower($('icon').getContext('2d'), 68, 0);
+[72, 92, 112, 92, 72].forEach((s, i) => {
+  const c = $('wonFlowers').getContext('2d');
+  c.translate(20 + i * 104 - (s - 64) / 2, (112 - s) / 2);
+  Art.flower(c, s, i % 3);
+  c.resetTransform();
+});
 Sounds.music(set.music);
 syncClock();
 hud();

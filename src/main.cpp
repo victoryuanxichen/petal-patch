@@ -17,7 +17,7 @@
 
 namespace {
 constexpr UINT_PTR kClockTimer = 1, kFrameTimer = 2;
-constexpr int kOpenMs = 150, kPopMs = 220, kBloomMs = 420;
+constexpr int kOpenMs = 150, kPopMs = 220, kBloomMs = 420, kCardMs = 320;
 struct Level { int w, h, n; };
 constexpr Level kLevels[3] = {{9, 9, 10}, {16, 16, 40}, {30, 16, 99}};
 
@@ -66,6 +66,8 @@ private:
     void paint(HDC dc);
     void paintCell(Gdiplus::Graphics& g, int i, ULONGLONG now);
     void paintHud(HDC dc, Gdiplus::Graphics& g);
+    void paintCard(HDC dc, Gdiplus::Graphics& g, ULONGLONG now);
+    bool cardShown() const { return wonAt_ && GetTickCount64() >= wonAt_; }
     void animate(int cell, ULONGLONG delay, int length);
     void redraw() { InvalidateRect(hwnd_, nullptr, FALSE); }
     int hit(int x, int y) const;
@@ -98,6 +100,8 @@ private:
     std::vector<int> animLen_;
     ULONGLONG animEnd_ = 0;
     std::wstring status_;
+    ULONGLONG wonAt_ = 0;  // when the "You Won!" card appears, 0 for no card
+    std::wstring wonText_;
 
     ULONGLONG ms_ = 0, since_ = 0;
     bool running_ = false;
@@ -142,6 +146,7 @@ void Game::start(int level) {
     running_ = false;
     ms_ = 0;
     status_.clear();
+    wonAt_ = 0;
     anim_.assign(board_.size(), 0);
     animLen_.assign(board_.size(), 0);
     animEnd_ = 0;
@@ -161,6 +166,7 @@ void Game::replay() {
     running_ = false;
     ms_ = 0;
     status_.clear();
+    wonAt_ = 0;
     std::fill(anim_.begin(), anim_.end(), 0);
     store_.saveGame("", 0, 0);
     if (!opened.empty()) act(opened, opened[0]);
@@ -222,6 +228,12 @@ void Game::finish(int from) {
         wchar_t b[96];
         swprintf(b, 96, t(best ? T_Best : T_Won), seconds(ms).c_str());
         status_ = b;
+        swprintf(b, 96, t(best ? T_WonBest : T_WonTime), seconds(ms).c_str());
+        wonText_ = b;
+        // The card waits until every flower has bloomed.
+        wonAt_ = set_.animate ? std::max(animEnd_, GetTickCount64()) : GetTickCount64();
+        animEnd_ = wonAt_ + kCardMs;
+        SetTimer(hwnd_, kFrameTimer, 15, nullptr);
     } else {
         status_ = t(T_Lost);
     }
@@ -385,6 +397,55 @@ void Game::paintHud(HDC dc, Gdiplus::Graphics& g) {
     DrawTextW(dc, clock, -1, &c, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
 }
 
+void Game::paintCard(HDC dc, Gdiplus::Graphics& g, ULONGLONG now) {
+    using namespace Gdiplus;
+    const Theme& th = theme(set_.night);
+    RECT r;
+    GetClientRect(hwnd_, &r);
+    const float p = set_.animate ? std::min(1.f, float(now - wonAt_) / kCardMs) : 1.f;
+    const float pop = 1 + 2.2f * std::pow(p - 1, 3.f) + 1.2f * (p - 1) * (p - 1);  // grows, overshoots a little, settles
+    const REAL w = dip(330) * pop, h = dip(176) * pop, x = (r.right - w) / 2, y = (r.bottom - h) / 2;
+    if (w < 8 || h < 8) return;
+    SolidBrush veil(Color(BYTE(110 * p), 16, 40, 16)), shadow(Color(60, 0, 0, 0)), card(Color(th.panel));
+    g.FillRectangle(&veil, 0, 0, int(r.right), int(r.bottom));
+    auto fill = [&](Brush& b, REAL dy) {
+        const REAL d = 40 * dpi_ / 96.f * pop;
+        GraphicsPath q;
+        q.AddArc(x, y + dy, d, d, 180, 90);
+        q.AddArc(x + w - d, y + dy, d, d, 270, 90);
+        q.AddArc(x + w - d, y + dy + h - d, d, d, 0, 90);
+        q.AddArc(x, y + dy + h - d, d, d, 90, 90);
+        q.CloseFigure();
+        g.FillPath(&b, &q);
+    };
+    fill(shadow, REAL(dip(7)));
+    fill(card, 0);
+    if (p < 1) return;  // the words appear once the card has settled
+
+    for (int i = 0; i < 5; ++i) {
+        const int size = dip(i == 2 ? 46 : i % 2 ? 38 : 30), cx = r.right / 2 + (i - 2) * dip(46);
+        art_.draw(g, static_cast<Art::Id>(Art::Flower0 + i % 3), cx - cell_ / 2, int(y) + dip(32) - cell_ / 2, float(size) / cell_);
+    }
+    FontFamily segoe(L"Segoe UI");
+    GraphicsPath words;
+    words.AddString(L"You Won!", -1, segoe.IsAvailable() ? &segoe : FontFamily::GenericSansSerif(), FontStyleBold, REAL(dip(46)),
+                    PointF(0, 0), StringFormat::GenericTypographic());
+    RectF b;
+    words.GetBounds(&b);
+    Matrix m;
+    m.Translate((r.right - b.Width) / 2 - b.X, y + dip(62) - b.Y);
+    words.Transform(&m);
+    SolidBrush coral(set_.night ? Color(255, 255, 160, 140) : Color(255, 222, 78, 62));
+    g.FillPath(&coral, &words);
+    g.Flush(FlushIntentionSync);
+    SelectObject(dc, font_);
+    SetTextColor(dc, th.panelText);
+    const UINT line = DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
+    RECT a = {LONG(x), LONG(y) + dip(110), LONG(x + w), LONG(y) + dip(136)}, c = {LONG(x), LONG(y) + dip(138), LONG(x + w), LONG(y) + dip(164)};
+    DrawTextW(dc, wonText_.c_str(), -1, &a, line);
+    DrawTextW(dc, t(T_WonHint), -1, &c, line);
+}
+
 void Game::paint(HDC target) {
     using namespace Gdiplus;
     RECT r;
@@ -403,6 +464,7 @@ void Game::paint(HDC target) {
         const float want = float(dip(30));
         art_.draw(g, Art::Flower0, dip(14) + int(want - cell_) / 2, dip(30) - cell_ / 2, want / cell_);
         paintHud(back.dc, g);
+        if (wonAt_ && now >= wonAt_) paintCard(back.dc, g, now);
     }
     BitBlt(target, 0, 0, r.right, r.bottom, back.dc, 0, 0, SRCCOPY);
 }
@@ -611,6 +673,11 @@ void Game::command(int id) {
 void Game::key(WPARAM k) {
     const int w = board_.width(), h = board_.height();
     int x = focus_ % w, y = focus_ / w;
+    if (cardShown() && k != VK_SPACE) {
+        wonAt_ = 0;
+        redraw();
+        return;
+    }
     switch (k) {
         case VK_LEFT: x = std::max(0, x - 1); break;
         case VK_RIGHT: x = std::min(w - 1, x + 1); break;
@@ -650,6 +717,11 @@ LRESULT Game::handle(UINT m, WPARAM w, LPARAM l) {
         case WM_LBUTTONDOWN: {
             const POINT p = {mx, my};
             showFocus_ = false;
+            if (cardShown() && !PtInRect(&button_, p)) {
+                wonAt_ = 0;
+                redraw();
+                return 0;
+            }
             hot_ = hit(mx, my);
             SetCapture(hwnd_);
             if (PtInRect(&button_, p)) {
