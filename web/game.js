@@ -1,7 +1,7 @@
 // The page: input, painting, menus and saved data.
 {
 const $ = id => document.getElementById(id);
-const LEVELS = [[10, 10, 12], [18, 14, 40], [28, 16, 88]];
+const LEVELS = [[9, 9, 10], [16, 16, 40], [30, 16, 99]];
 const TEXT = {
   title: ['藏花园', 'Petal Patch'], music: ['音乐', 'Music'], stats: ['统计', 'Statistics'], options: ['选项', 'Options'], help: ['玩法', 'How to play'],
   level0: ['花坛', 'Flower bed'], level1: ['花园', 'Garden'], level2: ['花海', 'Meadow'], custom: ['自定义', 'Custom'],
@@ -31,10 +31,11 @@ const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; }
 const data = read();
 const set = Object.assign({ level: 0, custom: [20, 14, 50], sound: true, music: true, animate: true, question: false, confirm: true,
   english: !/^zh/i.test(navigator.language || 'zh') }, data.settings);
-const stats = [0, 1, 2].map(i => Object.assign({ played: 0, won: 0, streak: 0, bestWins: 0, worstLosses: 0, best: [] }, data.stats?.[i]));
+// Version 1.0 used other board sizes and kept its results in data.stats; those times are not comparable.
+const stats = [0, 1, 2].map(i => Object.assign({ played: 0, won: 0, streak: 0, bestWins: 0, worstLosses: 0, best: [] }, data.standard?.[i]));
 const store = () => {
   const game = board.state === 'playing' ? { board: board.save(), level, ms: Math.round(elapsed()) } : null;
-  try { localStorage.setItem(KEY, JSON.stringify({ settings: set, stats, game })); } catch { /* private browsing: play on without saving */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ settings: set, stats: data.stats, standard: stats, game })); } catch { /* private browsing: play on without saving */ }
 };
 const t = k => TEXT[k][+set.english];
 
@@ -127,6 +128,8 @@ const animate = (i, delay, len) => { if (set.animate && !calm.matches) anim.set(
 const distance = (a, b) => Math.hypot(a % board.w - b % board.w, Math.floor(a / board.w) - Math.floor(b / board.w));
 
 // ---- game flow
+// Counts in the statistics: a preset board, not a replay. A game saved by version 1.0 has another size.
+const ranked = () => level < 3 && !board.isReplay && [board.w, board.h, board.n].every((v, k) => v === LEVELS[level][k]);
 const say = name => { if (set.sound) Sounds.play(name); };
 
 function act(opened, from) {
@@ -147,7 +150,7 @@ function finish(from) {
     else if (!won && c.flower && c.mark !== Board.PIN && i !== board.stepped) animate(i, 120 + distance(i, from) * 45, 220);
   });
   let record = false;
-  if (level < 3 && !board.isReplay) {
+  if (ranked()) {
     const s = stats[level];
     if (won) {
       const d = new Date(), date = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-');
@@ -167,7 +170,7 @@ function lose(s) { s.played++; s.streak = Math.min(s.streak, 0) - 1; s.worstLoss
 
 async function mayAbandon() {
   if (board.state !== 'playing') return true;
-  const counts = level < 3 && !board.isReplay;
+  const counts = ranked();
   if (set.confirm) {
     $('askText').textContent = t(counts ? 'askLoss' : 'askFree');
     if (await ask($('dAsk')) !== 'yes') return false;

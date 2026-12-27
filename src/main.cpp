@@ -19,7 +19,7 @@ namespace {
 constexpr UINT_PTR kClockTimer = 1, kFrameTimer = 2;
 constexpr int kOpenMs = 150, kPopMs = 220, kBloomMs = 420;
 struct Level { int w, h, n; };
-constexpr Level kLevels[3] = {{10, 10, 12}, {18, 14, 40}, {28, 16, 88}};
+constexpr Level kLevels[3] = {{9, 9, 10}, {16, 16, 40}, {30, 16, 99}};
 
 struct Dc {  // memory DC with its bitmap
     HDC dc;
@@ -41,6 +41,12 @@ private:
     int dip(int v) const { return MulDiv(v, dpi_, 96); }
 
     // game flow
+    // Counts in the statistics: a preset board, not a replay. A game saved by version 1.0 has another size.
+    bool ranked() const {
+        if (level_ > 2 || board_.isReplay()) return false;
+        const Level& l = kLevels[level_];
+        return board_.width() == l.w && board_.height() == l.h && board_.flowers() == l.n;
+    }
     bool mayAbandon();
     void start(int level);
     void replay();
@@ -118,7 +124,7 @@ void Game::runClock(bool on) {
 
 bool Game::mayAbandon() {
     if (board_.state() != State::Playing) return true;
-    const bool counts = level_ < 3 && !board_.isReplay();
+    const bool counts = ranked();
     if (set_.confirm && message(counts ? T_AskAbandon : T_AskAbandonFree, MB_YESNO | MB_ICONQUESTION) != IDYES) return false;
     if (counts) {
         Stats s = store_.loadStats(level_);
@@ -198,7 +204,7 @@ void Game::finish(int from) {
         }
     }
     bool best = false;
-    if (level_ < 3 && !board_.isReplay()) {
+    if (ranked()) {
         Stats s = store_.loadStats(level_);
         if (won) {
             SYSTEMTIME st;

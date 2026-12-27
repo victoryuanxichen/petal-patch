@@ -78,7 +78,8 @@ void Store::saveSettings(const Settings& s) const {
     put(k, L"bottom", s.window.bottom);
 }
 
-static std::wstring section(int level) { return L"stats" + std::to_wstring(level); }
+// Version 1.0 used other board sizes and kept its results under "stats"; those times are not comparable.
+static std::wstring section(int level) { return L"standard" + std::to_wstring(level); }
 
 Stats Store::loadStats(int level) const {
     const std::wstring sec = section(level);

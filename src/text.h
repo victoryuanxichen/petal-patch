@@ -16,9 +16,9 @@ inline const wchar_t* tr(Str id, bool english) {
         {L"重玩本局(&R)\tCtrl+R", L"&Replay this board\tCtrl+R"},
         {L"统计(&S)…\tF4", L"&Statistics…\tF4"},
         {L"退出(&X)", L"E&xit"},
-        {L"花坛　10×10，12 朵花", L"Flower bed   10×10, 12 flowers"},
-        {L"花园　18×14，40 朵花", L"Garden   18×14, 40 flowers"},
-        {L"花海　28×16，88 朵花", L"Meadow   28×16, 88 flowers"},
+        {L"花坛　9×9，10 朵花", L"Flower bed   9×9, 10 flowers"},
+        {L"花园　16×16，40 朵花", L"Garden   16×16, 40 flowers"},
+        {L"花海　30×16，99 朵花", L"Meadow   30×16, 99 flowers"},
         {L"自定义", L"Custom"},
         {L"自定义(&C)…", L"&Custom…"},
         {L"选项(&O)", L"&Options"},
@@ -64,8 +64,8 @@ inline const wchar_t* tr(Str id, bool english) {
          L"uncover the other cells around it\n\n"
          L"Keyboard: arrows move, Space uncovers, F places a pinwheel\n\n"
          L"You can close the game any time and continue later. Replayed and custom boards do not count in the statistics."},
-        {L"藏花园 1.0.0\n\n一款原创的扫雷类益智游戏。\n画面、音效与音乐均由程序生成。",
-         L"Petal Patch 1.0.0\n\nAn original mine-clearing puzzle game.\nAll art, sound and music is generated in code."},
+        {L"藏花园 1.1.0\n\n一款原创的扫雷类益智游戏。\n画面、音效与音乐均由程序生成。",
+         L"Petal Patch 1.1.0\n\nAn original mine-clearing puzzle game.\nAll art, sound and music is generated in code."},
     };
     return table[id][english];
 }

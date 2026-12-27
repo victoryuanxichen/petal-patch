@@ -21,7 +21,7 @@ public:
     // Always leaves room for the first cell and its eight neighbours to stay empty.
     static int maxFlowers(int w, int h) { return (w - 1) * (h - 1); }
 
-    Board() { reset(10, 10, 12); }
+    Board() { reset(9, 9, 10); }
 
     // Starts an empty board. Flowers are placed on the first open().
     void reset(int w, int h, int flowers);
